@@ -1,0 +1,36 @@
+# Keil MDK build artifacts and per-user IDE state
+MDK-ARM/CtrlBoard-H7_IMU/
+MDK-ARM/Objects/
+MDK-ARM/Listings/
+MDK-ARM/DebugConfig/
+MDK-ARM/*.uvoptx
+MDK-ARM/*.uvguix.*
+MDK-ARM/startup_stm32h723xx.lst
+MDK-ARM/JLinkLog.txt
+MDK-ARM/JLinkSettings.ini
+*.o
+*.d
+*.crf
+*.lst
+*.axf
+*.hex
+*.bin
+*.map
+*.dep
+*.lnp
+*.htm
+*.iex
+*.sct
+*.sct.Bak
+*.uvguix.*
+*.uvoptx
+*.build_log.*
+
+# Local analysis scratch space
+.analysis/
+
+# IDE and OS files
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

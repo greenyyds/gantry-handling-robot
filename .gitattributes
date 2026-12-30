@@ -1,0 +1,7 @@
+# Preserve the original bytes of the source snapshot.
+# Several application files use GB2312/GBK comments, and the Keil project
+# and startup files use CRLF. Do not normalise line endings on commit.
+* -text
+
+# Pre-built ARM math library used by the Keil target.
+*.lib binary
