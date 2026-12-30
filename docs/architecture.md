@@ -16,24 +16,26 @@ the files in this repository.
 | Compiler recorded by the Keil target | ARMCC V5.06 update 6 (build 750), ARM Compiler 5 (`uAC6=0`) | [CtrlBoard-H7_IMU.uvprojx](../MDK-ARM/CtrlBoard-H7_IMU.uvprojx#L13-L14) |
 | Keil packs recorded | Keil.STM32H7xx_DFP 3.0.0; CMSIS 5.5.1 component | [CtrlBoard-H7_IMU.uvprojx](../MDK-ARM/CtrlBoard-H7_IMU.uvprojx#L19), [RTE_Components.h](../MDK-ARM/RTE/_CtrlBoard-H7_IMU/RTE_Components.h) |
 | HSE and CPU clock | 24 MHz HSE; the system PLL is configured for a 480 MHz SYSCLK and `DWT_Init(480)` is called | [CtrlBoard-H7_IMU.ioc](../CtrlBoard-H7_IMU.ioc#L383), [main.c](../Core/Src/main.c#L98-L119) |
-| Source encoding | 21 text files use GBK/GB2312 (including `main.c` and most application modules), 3 vendor text files contain Latin-1 bytes, the rest are UTF-8 | Byte-level scan of this snapshot |
+| Source encoding | 21 application text files use GBK/GB2312 (including `main.c` and most application modules), 3 vendor text files contain non-UTF-8 bytes, the rest are UTF-8 | Byte-level scan of this snapshot |
 
 ### Verification performed for this publication
 
-During repository preparation (2026-12-30), the cleaned snapshot was built
-from a copy with Keil µVision `UV4.exe -b` using ARMCC V5.06 update 6 (build
-750). The build completed with **0 errors and 59 warnings**. The log reported:
+The hardened snapshot was built with Keil µVision `UV4.exe -b` using ARMCC
+V5.06 update 6 (build 750). The build completed with **0 errors and 0
+warnings**. The log reported:
 
 ```text
-Program Size: Code=50580 RO-data=1376 RW-data=564 ZI-data=35156
-"CtrlBoard-H7_IMU\CtrlBoard-H7_IMU.axf" - 0 Error(s), 59 Warning(s).
+Program Size: Code=50732 RO-data=1376 RW-data=564 ZI-data=35156
+"CtrlBoard-H7_IMU\CtrlBoard-H7_IMU.axf" - 0 Error(s), 0 Warning(s).
 ```
 
-The generated object files, HEX/AXF output, map, list files, and build log
-were removed before creating the commit. This verifies that this source
-snapshot compiles in that toolchain; it is **not** a hardware test and does
-not clear the runtime issues listed in
-[engineering-notes.md](engineering-notes.md#static-review-observations).
+The pre-hardening build of commit `2b542b2` produced 0 errors and 59
+warnings (Code=50580); the changes, baseline comparison, and residual risks
+are recorded in
+[engineering-notes.md](engineering-notes.md#hardening-record). Generated
+object files, HEX/AXF output, map/list files, and build logs were removed
+before creating the commit. This verifies that this source snapshot compiles
+in that toolchain; it is **not** a hardware test.
 
 ## 2. Peripheral and pin map
 
@@ -87,14 +89,14 @@ Coordination is through shared globals rather than queues or mutexes:
 bit in `ARM_STAGE_INIT` before zeroing its axes and advancing. The shared
 motor feedback object is `global_move`, defined in [can_bsp.c](../User/Bsp/can_bsp.c#L8).
 
-Two timing details matter when reading the code:
+Timing and initialization notes:
 
-- Both task functions call their initialization routine at the top of every
-  invocation: `Gimbal_init()` is called from `Gimbal_task()`
-  ([gimbal_task.c](../User/APP/gimbal_task.c#L102-L105)) and `Chassis_init()`
-  from `Chassis_task()` ([chassis_task.c](../User/APP/chassis_task.c#L89-L94)).
-  Because the wrapper calls the task function once per loop, the init/enable
-  sequence is re-run repeatedly rather than only once.
+- Initialization is now performed once per task at entry: `Gimbal_Task`
+  calls `Gimbal_init()` and `Chassis_Task` calls `Chassis_init()` before
+  their `for(;;)` loops ([freertos.c](../Core/Src/freertos.c#L174-L203)).
+  The task functions no longer call their init routine on every iteration.
+  (The pre-hardening behavior was fixed; see
+  [engineering-notes.md](engineering-notes.md#hardening-record).)
 - The state machines rely mostly on fixed `osDelay()`/`HAL_GetTick()` waits
   and precomputed positions. They do not form a closed-loop trajectory
   controller in this snapshot.
@@ -108,6 +110,12 @@ The application uses the DM-series motor driver in
 [dm_drv.h](../User/Devices/DM_Motor/dm_drv.h). The driver defines three mode
 offsets: MIT `0x000`, position/velocity `POS_MODE` `0x100`, and speed `0x200`
 ([dm_drv.h](../User/Devices/DM_Motor/dm_drv.h#L7-L9)).
+
+The used feedback helpers, `dm4310_fbdata()` and `dm3519_fbdata()`, take a
+`motor_fbpara_t *` and write through that feedback field; every call site
+passes the relevant motor's `para` member. Both helpers are declared in
+`dm_drv.h` ([dm_drv.c](../User/Devices/DM_Motor/dm_drv.c#L76-L109),
+[dm_drv.h](../User/Devices/DM_Motor/dm_drv.h#L149-L150)).
 
 All gantry and wheel calls in the visible task flow use `POS_MODE`:
 
@@ -159,7 +167,7 @@ Keil target.
 ### 4.3 Chassis / wheel base
 
 `Chassis_init()` initializes two DM3519 hub wheels in `POS_MODE` on CAN2 and
-sends enable frames for each ([chassis_task.c](../User/APP/chassis_task.c#L70-L87)).
+  sends enable frames for each ([chassis_task.c](../User/APP/chassis_task.c#L71-L88)).
 The wheel radius is 0.05 m ([chassis_task.h](../User/APP/chassis_task.h#L11-L19)).
 The `MotionController` state machine is (`MotionStage` in
 [global.h](../User/APP/global.h#L12-L27)):
@@ -169,7 +177,7 @@ The `MotionController` state machine is (`MotionStage` in
 `STAGE_WAIT_PLACE_SECOND` → `STAGE_RETURN_HOME` → `STAGE_COMPLETE`.
 
 The four chassis target positions are `{-1.85, 2.81, -2.60, -0.00}` metres
-([chassis_task.c](../User/APP/chassis_task.c#L26-L33)). In each motion stage,
+([chassis_task.c](../User/APP/chassis_task.c#L27-L34)). In each motion stage,
 left and right wheel target angles are derived from the target displacement
 and driven with opposite signs for straight translation; waits are fixed
 millisecond delays in the `STAGE_WAIT_*` states. The wait thresholds are
@@ -203,7 +211,7 @@ The base IDs and feedback IDs are defined in
 [chassis_task.h](../User/APP/chassis_task.h#L16-L19). The actual bus for each
 motor is set by the `hfdcan1`/`hfdcan2` pointer used in the init and control
 calls in [gimbal_task.c](../User/APP/gimbal_task.c#L68-L100) and
-[chassis_task.c](../User/APP/chassis_task.c#L70-L87).
+  [chassis_task.c](../User/APP/chassis_task.c#L71-L88).
 
 | Logical actuator | Motor type per source | CAN bus | Base (TX) ID / feedback ID | Actual POS-mode arbitration ID used by tasks |
 | --- | --- | --- | --- | --- |
@@ -236,8 +244,10 @@ frames, but the visible task flow uses position/velocity mode throughout.
 - `HAL_FDCAN_RxFifo0Callback()` dispatches CAN1 feedback IDs for R (`0x08`),
   Y (`0x0A`), and Z (`0x0B`). `HAL_FDCAN_RxFifo1Callback()` dispatches CAN2
   feedback IDs for the wheels (`0x02`, `0x03`) and X (`0x09`)
-  ([can_bsp.c](../User/Bsp/can_bsp.c#L144-L183)). The X/wheel branches have
-  static-review anomalies documented in [engineering-notes.md](engineering-notes.md).
+  ([can_bsp.c](../User/Bsp/can_bsp.c#L143-L177)). The callbacks parse into
+  each motor's `para` field; CAN2's X and wheel branches use the CAN2
+  buffers/header, and CAN1's R/Y/Z path is unchanged. See the
+  [hardening record](engineering-notes.md#hardening-record).
 
 FDCAN3 is initialized by CubeMX code but is not configured or started by the
 application, so it is not part of the active motor topology.

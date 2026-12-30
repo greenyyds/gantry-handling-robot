@@ -65,7 +65,7 @@ void chassis_motor_init(Chassis_Motor_t *motor,uint16_t id,uint16_t mode)
 /**
 ************************************************************************
 * @brief:      	dm4310_fbdata: 获取DM4310电机反馈数据函数
-* @param[in]:   motor:    指向motor_t结构的指针，包含电机相关信息和反馈数据
+* @param[in]:   feedback: pointer to the motor_fbpara_t feedback fields
 * @param[in]:   rx_data:  指向包含反馈数据的数组指针
 * @param[in]:   data_len: 数据长度
 * @retval:     	void
@@ -73,38 +73,38 @@ void chassis_motor_init(Chassis_Motor_t *motor,uint16_t id,uint16_t mode)
 *               状态、位置、速度、扭矩相关温度参数、寄存器数据等
 ************************************************************************
 **/
-void dm4310_fbdata(Gimbal_Motor_t *motor, uint8_t *rx_data,uint32_t data_len)
+void dm4310_fbdata(motor_fbpara_t *feedback, uint8_t *rx_data,uint32_t data_len)
 { 
 	if(data_len==FDCAN_DLC_BYTES_8)
 	{//返回的数据有8个字节
-	  motor->para.id = (rx_data[0])&0x0F;
-	  motor->para.state = (rx_data[0])>>4;
-	  motor->para.p_int=(rx_data[1]<<8)|rx_data[2];
-	  motor->para.v_int=(rx_data[3]<<4)|(rx_data[4]>>4);
-	  motor->para.t_int=((rx_data[4]&0xF)<<8)|rx_data[5];
-	  motor->para.pos = uint_to_float(motor->para.p_int, P_MIN, P_MAX, 16); // (-12.5,12.5)
-	  motor->para.vel = uint_to_float(motor->para.v_int, V_MIN, V_MAX, 12); // (-30.0,30.0)
-	  motor->para.tor = uint_to_float(motor->para.t_int, T_MIN, T_MAX, 12);  // (-10.0,10.0)
-	  motor->para.Tmos = (float)(rx_data[6]);
-	  motor->para.Tcoil = (float)(rx_data[7]);
+	  feedback->id = (rx_data[0])&0x0F;
+	  feedback->state = (rx_data[0])>>4;
+	  feedback->p_int=(rx_data[1]<<8)|rx_data[2];
+	  feedback->v_int=(rx_data[3]<<4)|(rx_data[4]>>4);
+	  feedback->t_int=((rx_data[4]&0xF)<<8)|rx_data[5];
+	  feedback->pos = uint_to_float(feedback->p_int, P_MIN, P_MAX, 16); // (-12.5,12.5)
+	  feedback->vel = uint_to_float(feedback->v_int, V_MIN, V_MAX, 12); // (-30.0,30.0)
+	  feedback->tor = uint_to_float(feedback->t_int, T_MIN, T_MAX, 12);  // (-10.0,10.0)
+	  feedback->Tmos = (float)(rx_data[6]);
+	  feedback->Tcoil = (float)(rx_data[7]);
 	}
 }
 
 
-void dm3519_fbdata(Gimbal_Motor_t *motor, uint8_t *rx_data,uint32_t data_len)
+void dm3519_fbdata(motor_fbpara_t *feedback, uint8_t *rx_data,uint32_t data_len)
 {
 	if(data_len==FDCAN_DLC_BYTES_8)
 	{//返回的数据有8个字节
-	  motor->para.id = (rx_data[0])&0x0F;
-	  motor->para.state = (rx_data[0])>>4;
-	  motor->para.p_int=(rx_data[1]<<8)|rx_data[2];
-	  motor->para.v_int=(rx_data[3]<<4)|(rx_data[4]>>4);
-	  motor->para.t_int=((rx_data[4]&0xF)<<8)|rx_data[5];
-	  motor->para.pos = uint_to_float(motor->para.p_int, P_MIN, P_MAX, 16); // (-12.5,12.5)
-	  motor->para.vel = uint_to_float(motor->para.v_int, V_MIN, V_MAX, 12); // (-30.0,30.0)
-	  motor->para.tor = uint_to_float(motor->para.t_int, T_MIN, T_MAX, 12);  // (-10.0,10.0)
-	  motor->para.Tmos = (float)(rx_data[6]);
-	  motor->para.Tcoil = (float)(rx_data[7]);
+	  feedback->id = (rx_data[0])&0x0F;
+	  feedback->state = (rx_data[0])>>4;
+	  feedback->p_int=(rx_data[1]<<8)|rx_data[2];
+	  feedback->v_int=(rx_data[3]<<4)|(rx_data[4]>>4);
+	  feedback->t_int=((rx_data[4]&0xF)<<8)|rx_data[5];
+	  feedback->pos = uint_to_float(feedback->p_int, P_MIN, P_MAX, 16); // (-12.5,12.5)
+	  feedback->vel = uint_to_float(feedback->v_int, V_MIN, V_MAX, 12); // (-30.0,30.0)
+	  feedback->tor = uint_to_float(feedback->t_int, T_MIN, T_MAX, 12);  // (-10.0,10.0)
+	  feedback->Tmos = (float)(rx_data[6]);
+	  feedback->Tcoil = (float)(rx_data[7]);
 	}
 }
 
@@ -301,6 +301,7 @@ float speed2omega(float speed,float radius)
 	return rads;
 }
 
+/* Length-to-radian conversion is for linear axes only. The R axis is rotary; use needrad2true(). */
 float length2rad(float length,float radius)
 {   
 	float rad;
@@ -313,7 +314,7 @@ float needrad2true(float rad)
 	return -rad*3;
 }
 
-void digital_delay()
+void digital_delay(void)
 {
 	osDelay(5);
 }

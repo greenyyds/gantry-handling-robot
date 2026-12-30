@@ -174,6 +174,8 @@ void StartDefaultTask(void const * argument)
 void Gimbal_Task(void const * argument)
 {
   /* USER CODE BEGIN Gimbal_Task */
+  /* Initialize the gimbal motors once, before entering the task loop. */
+  Gimbal_init();
   /* Infinite loop */
   for(;;)
   { 
@@ -193,6 +195,8 @@ void Gimbal_Task(void const * argument)
 void Chassis_Task(void const * argument)
 {
   /* USER CODE BEGIN Chassis_Task */
+  /* Initialize the chassis motors once, before entering the task loop. */
+  Chassis_init();
   /* Infinite loop */
   for(;;)
   { 

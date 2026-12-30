@@ -117,8 +117,10 @@ deliberate, reviewed conversion of the whole file. Do not mix encodings.
 ## Verification limits
 
 - **Compilation:** verified with Keil µVision `UV4.exe -b` and ARMCC V5.06
-  update 6 (build 750) on a copy of this snapshot: 0 errors, 59 warnings.
-  See [architecture.md](architecture.md#verification-performed-for-this-publication).
+  update 6 (build 750) on this snapshot after hardening: **0 errors, 0
+  warnings** (the pre-hardening baseline had 59 warnings). See
+  [architecture.md](architecture.md#verification-performed-for-this-publication)
+  and the [hardening record](engineering-notes.md#hardening-record).
 - **Hardware:** not tested as part of repository publication. Motor
   directions, limits, emergency-stop behavior, current/torque settings,
   CAN physical-layer integrity, and mechanical clearances remain the
@@ -128,11 +130,13 @@ deliberate, reviewed conversion of the whole file. Do not mix encodings.
   are the author's field report. The repository lacks a wiring diagram,
   measurements, and test data to independently verify them.
 - **Vision integration:** the UART protocol scaffolding is present, but its
-  invocation and main parser are commented out in this snapshot.
+  invocation and main parser are still commented out in this snapshot. The
+  hardened side/final-place stages hold or skip instead of commanding axes
+  when target mapping data is missing; this is a fail-safe guard, not a
+  vision implementation.
 - **Source task list:** a few files under `User/` are not part of the Keil
-  target, and the project has one include path
-  (`../User/Algorithm/filter`) that is absent from the snapshot. The verified
-  build succeeded despite that stale path.
+  target. The stale `../User/Algorithm/filter` include path present before
+  hardening was removed from the Keil project.
 
 ## License state
 

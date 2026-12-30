@@ -19,7 +19,9 @@
 #define X_RADIUS 0.017505
 #define Y_RADIUS 0.014325
 #define Z_RADIUS 0.035000
-#define R_RADIUS 0.0
+// R is a rotary axis commanded in the angle domain via needrad2true().
+// It has no linear radius; do not call length2rad() for R.
+#define R_ZERO_ANGLE 0.0f
 
 extern float platform_abs_x[6];   //平台货箱绝对位置
 extern float goal_abs_x[4];    //纸垛水平绝对位置

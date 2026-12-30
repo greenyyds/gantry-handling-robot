@@ -18,7 +18,7 @@
 
 void TIM_Set_PWM(TIM_HandleTypeDef *tim_pwmHandle, uint8_t Channel, uint16_t value);
 void Servo_aim(int angle);
-void servo_close();
-void servo_open();
+void servo_close(void);
+void servo_open(void);
 
 #endif

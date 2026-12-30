@@ -63,7 +63,7 @@ int ext_unassignedBoxIndex;                            // 未分配箱子的索引
 int ext_placementStrategy;                             // 放置策略标志,判断未匹配的箱子放置在倒数第一个还是倒数第二个箱子
 int test_num;
 uint8_t parsedValue;
-void  vision_usart_Init()
+void vision_usart_Init(void)
 {
 	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_3);
 //	StartUartReceive();
@@ -121,7 +121,7 @@ void StartUartReceive(void)
 	
 }
 //关闭串口接受，输出
-void StopUart_TR()
+void StopUart_TR(void)
 {
 HAL_UART_DMAStop(&huart10);  // 停止DMA传输
 //HAL_UART_AbortReceive_DMA(&huart10);  // 中止DMA接收
@@ -247,7 +247,7 @@ void Send_Response(uint8_t seq, uint8_t cmd_type)
 //			HAL_UARTEx_ReceiveToIdle_DMA(&huart10, g_uartReceiveBuf, sizeof(g_uartReceiveBuf));
 //    }
 //}
-void Timeout_handle(){
+void Timeout_handle(void){
 	
 osDelay(500);
 	if(sign_transmit==1){
@@ -261,13 +261,11 @@ osDelay(500);
 void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
 {
 		sign_time=0;
-    static uint32_t last_receive_time = 0;
     if(sign_transmit == 0){
     if (huart == &huart10 && Start_communication_ry[0] == FRAME_HEADER &&Start_communication_ry[1] == start_test[1] && Start_communication_ry[3] == FRAME_TERMINATOR )
     {  
  sign_time_start=1;
         sign_transmit = 1;
-        last_receive_time = HAL_GetTick();
 				HAL_UARTEx_ReceiveToIdle_DMA(&huart10, g_uartReceiveBuf, sizeof(g_uartReceiveBuf));
 			
     }
@@ -283,7 +281,6 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
     {
         if(Frame_Validation())
         {
-            last_receive_time = HAL_GetTick();
 //            Process_Valid_Data();
 					sign_time_start=0;
 					start_test[1]++;
@@ -314,7 +311,7 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
    //HAL_UARTEx_ReceiveToIdle_DMA(&huart10, g_uartReceiveBuf, sizeof(g_uartReceiveBuf));
     __HAL_DMA_DISABLE_IT(&hdma_usart10_rx, DMA_IT_HT);
 }
-void vision_handle()
+void vision_handle(void)
 {   
 //	for (int cnt = 0;cnt < 10;cnt ++)
 	StartUartTransmit();

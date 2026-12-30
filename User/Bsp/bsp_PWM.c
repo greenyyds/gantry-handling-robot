@@ -43,12 +43,12 @@ void Servo_aim(int angle)
 	
 }
 
-void servo_open()
+void servo_open(void)
 {
     Servo_aim(50);
 }
 
-void servo_close()
+void servo_close(void)
 {
     Servo_aim(200);
 }

@@ -146,7 +146,8 @@ typedef struct
 
 
 
-extern void dm4310_fbdata(Gimbal_Motor_t *motor, uint8_t *rx_data,uint32_t data_len);
+extern void dm4310_fbdata(motor_fbpara_t *feedback, uint8_t *rx_data,uint32_t data_len);
+extern void dm3519_fbdata(motor_fbpara_t *feedback, uint8_t *rx_data,uint32_t data_len);
 extern void dm6215_fbdata(Chassis_Motor_t *motor, uint8_t *rx_data,uint32_t data_len);
 
 extern void enable_motor_mode(hcan_t* hcan, uint16_t motor_id, uint16_t mode_id);
@@ -175,7 +176,7 @@ extern void save_motor_zero(hcan_t* hcan, uint16_t motor_id, uint16_t mode_id);
 extern float speed2omega(float speed,float radius);
 extern float length2rad(float length,float radius);
 extern float needrad2true(float rad);
-void digital_delay();
+void digital_delay(void);
 
 #endif /* __DM4310_DRV_H__ */
 

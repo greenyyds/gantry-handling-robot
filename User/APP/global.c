@@ -1,6 +1,7 @@
 #include "global.h"
+#include <math.h>
 
-void motor_init()
+void motor_init(void)
 	{
 		Chassis_init();
 		Gimbal_init();
@@ -10,10 +11,10 @@ int motor_speed_judge_pass(global_motor_t *gimbal)
 	{
 		if
 		(
-		 gimbal->gimbal_motor[0].para.vel < 0.15&&
-		 gimbal->gimbal_motor[1].para.vel < 0.15&&
-         gimbal->gimbal_motor[2].para.vel < 0.15&&
-         gimbal->gimbal_motor[3].para.vel < 0.15
+		 fabsf(gimbal->gimbal_motor[0].para.vel) < 0.15f&&
+		 fabsf(gimbal->gimbal_motor[1].para.vel) < 0.15f&&
+         fabsf(gimbal->gimbal_motor[2].para.vel) < 0.15f&&
+         fabsf(gimbal->gimbal_motor[3].para.vel) < 0.15f
 		)
 		return 0;
 		else 
@@ -24,7 +25,7 @@ int x_speed_judge_pass(global_motor_t *gimbal)
 	{
 		if
 		(
-		 gimbal->gimbal_motor[1].para.vel < 0.15
+		 fabsf(gimbal->gimbal_motor[1].para.vel) < 0.15f
 		)
 		return 0;
 		else 
@@ -35,7 +36,7 @@ int y_speed_judge_pass(global_motor_t *gimbal)
 	{
 		if
 		(
-         gimbal->gimbal_motor[2].para.vel < 0.15
+         fabsf(gimbal->gimbal_motor[2].para.vel) < 0.15f
 		)
 		return 0;
 		else 
@@ -46,7 +47,7 @@ int z_speed_judge_pass(global_motor_t *gimbal)
 	{
 		if
 		(
-         gimbal->gimbal_motor[3].para.vel < 0.15
+         fabsf(gimbal->gimbal_motor[3].para.vel) < 0.15f
 		)
 		return 0;
 		else 
@@ -57,7 +58,7 @@ int r_speed_judge_pass(global_motor_t *gimbal)
 	{
 		if
 		(
-		 gimbal->gimbal_motor[0].para.vel < 0.15
+		 fabsf(gimbal->gimbal_motor[0].para.vel) < 0.15f
 		 
 		)
 		return 0;

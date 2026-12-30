@@ -36,8 +36,8 @@ ext_unassignedBoxIndex; // 未分配箱子的索引
 void InitArrays(void);
 void StartUartTransmit(void);
 void StartUartReceive(void);
-void vision_usart_Init();
-void StopUart_TR();
+void vision_usart_Init(void);
+void StopUart_TR(void);
 int ParseData(uint8_t rawData);
 int IsBoxData(uint8_t data);
 int IsPileData(uint8_t data);
@@ -46,9 +46,9 @@ int CheckParity(void);
 int Frame_Validation(void);
 void Send_Response(uint8_t seq, uint8_t cmd_type);
 //void Process_Valid_Data();
-void Timeout_handle();
+void Timeout_handle(void);
 void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size);
-void vision_handle();
+void vision_handle(void);
 
 
 	

@@ -21,6 +21,7 @@
 #include "pid.h"
 #include "global.h"
 #include "arm_math.h"
+#include <math.h>
 
 
 //全局控制初始化
@@ -65,7 +66,7 @@ devide_t step_4={
 	 .min_speed = 2.0f,
 };
 
-global_motor_t *chassis;
+global_motor_t *chassis = &global_move;
 
 void Chassis_init(void)
 {	
@@ -88,7 +89,6 @@ void Chassis_init(void)
 
 void Chassis_task(void)
 {	
-	Chassis_init();
 	
     static float currentPosition = 0.0;
     motctrl.motorReady = 1;
@@ -121,8 +121,8 @@ void Chassis_task(void)
         case STAGE_WAIT_PICKUP:
             if(motctrl.isWaiting && 
               (HAL_GetTick() - motctrl.waitStartTick) >= PICKUP_DELAY&&
-			   chassis->chassis_motor[0].para.vel < 0.15&&
-			   chassis->chassis_motor[1].para.vel < 0.15) 
+			   fabsf(chassis->chassis_motor[0].para.vel) < 0.15f&&
+			   fabsf(chassis->chassis_motor[1].para.vel) < 0.15f) 
 			{
                 motctrl.stageIndex++;
                 motctrl.currentStage = STAGE_RETURN_FIRST;
@@ -147,8 +147,8 @@ void Chassis_task(void)
         case STAGE_WAIT_PLACE_FIRST:
             if(motctrl.isWaiting && 
               (HAL_GetTick() - motctrl.waitStartTick) >= PLACE_FIRST_DELAY&&
-			   chassis->chassis_motor[0].para.vel < 0.15&&
-			   chassis->chassis_motor[1].para.vel < 0.15) 
+			   fabsf(chassis->chassis_motor[0].para.vel) < 0.15f&&
+			   fabsf(chassis->chassis_motor[1].para.vel) < 0.15f) 
 			{
                 motctrl.stageIndex++;
                 motctrl.currentStage = STAGE_MOVE_SECOND;
@@ -174,8 +174,8 @@ void Chassis_task(void)
 		case STAGE_WAIT_PLACE_SECOND:
 			if(motctrl.isWaiting && 
               (HAL_GetTick() - motctrl.waitStartTick) >= PLACE_SECOND_DELAY&&
-			   chassis->chassis_motor[0].para.vel < 0.15&&
-			   chassis->chassis_motor[1].para.vel < 0.15) 
+			   fabsf(chassis->chassis_motor[0].para.vel) < 0.15f&&
+			   fabsf(chassis->chassis_motor[1].para.vel) < 0.15f) 
 			{
                 motctrl.stageIndex++;
                 motctrl.currentStage = STAGE_RETURN_HOME;

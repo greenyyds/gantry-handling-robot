@@ -25,7 +25,7 @@
 #include "servo.h"
 #include "bsp_PWM.h"
 
-global_motor_t *gimbal;
+global_motor_t *gimbal = &global_move;
 
 float platform_abs_x[6]={0.315f,0.107f,-0.115f,0.128f,-0.107f,-0.315f};   //平台货箱绝对位置(补偿后)
 float goal_abs_x[4]={0.66f,0.23f,-0.23f,-0.66f};    //纸垛水平绝对位置
@@ -102,7 +102,6 @@ void Gimbal_init(void)
 void Gimbal_task(void) //注意补充舵机和视觉系统任务，时间条件可新增并修正为执行标志位转换条件
 	                   //(例如舵机开合+适当延时) //可增加时间转速综合判断条件
 {	
-	Gimbal_init();
     //接收底盘状态标志位启动
     switch(armCtrl.currentStage)
     {
@@ -438,7 +437,7 @@ void Gimbal_task(void) //注意补充舵机和视觉系统任务，时间条件�
 			   osDelay(500);		   
 //			   pos_speed_ctrl(&hfdcan1,AXIS_Y_S,length2rad(cargoPositions[armCtrl.cargoIndex][2],Y_RADIUS),6);
 //			   digital_delay();
-			   pos_speed_ctrl(&hfdcan1,AXIS_R_S,needrad2true(0),6);
+			   pos_speed_ctrl(&hfdcan1,AXIS_R_S,needrad2true(R_ZERO_ANGLE),6);
 			   osDelay(2500);
 			   
                armCtrl.currentStage = ARM_STAGE_SCANING_FIRST;
@@ -468,6 +467,7 @@ void Gimbal_task(void) //注意补充舵机和视觉系统任务，时间条件�
 				armCtrl.currentStage = ARM_STAGE_ACHIEVE_FIRST;
 				armCtrl.isMoving = 1;
 			}
+		break;
 		
 		
 		case ARM_STAGE_ACHIEVE_FIRST:
@@ -575,7 +575,7 @@ void Gimbal_task(void) //注意补充舵机和视觉系统任务，时间条件�
 		   osDelay(500);
 		   pos_speed_ctrl(&hfdcan2,AXIS_X_S,length2rad(0,X_RADIUS),5);
 		   osDelay(500);
-		   for(int i = 0;i<10;i++){pos_speed_ctrl(&hfdcan1,AXIS_R_S,length2rad(0,R_RADIUS),5);osDelay(10);}
+		   for(int i = 0;i<10;i++){pos_speed_ctrl(&hfdcan1,AXIS_R_S,needrad2true(R_ZERO_ANGLE),5);osDelay(10);}
 		   digital_delay();
 		   pos_speed_ctrl(&hfdcan1,AXIS_Y_S,length2rad(0,Y_RADIUS),5);
 		   while (motor_speed_judge_pass(gimbal)){;}
@@ -586,12 +586,14 @@ void Gimbal_task(void) //注意补充舵机和视觉系统任务，时间条件�
 		   armCtrl.waitStartTick = HAL_GetTick();
 		   armCtrl.isMoving = 1;
 		}
+		break;
 		
 		case ARM_STAGE_SCANING_ACHIEVE_SECOND_L:
 		{  int run_judge=1;
-		   float pick_run_x;
-		   float pick_run_r;
-		   float down_run_r;
+		int target_found = 0;
+		   float pick_run_x = 0.0f;
+		   float pick_run_r = 0.0f;
+		   float down_run_r = 0.0f;
 		   float side_run_x = 0;//注意设置值
 			
 		   if (goal_side_num[0] == TRIANGLE_ID) {
@@ -599,7 +601,6 @@ void Gimbal_task(void) //注意补充舵机和视觉系统任务，时间条件�
 			}
 		   for (int plat_idx = 0; plat_idx<6 ;plat_idx++)
 			{   
-				uint8_t current_plat_num = platform_num[plat_idx];
 				float platform_x_offset;
 				// 根据平台位置确定基准偏移和旋转方向
 					if (plat_idx < 3) {
@@ -615,9 +616,14 @@ void Gimbal_task(void) //注意补充舵机和视觉系统任务，时间条件�
 					}
 				if ((platform_num[plat_idx] == goal_side_num[0])&&(goal_side_num[0]!= TRIANGLE_ID))
 				{
+					target_found = 1;
 					pick_run_x = platform_abs_x[plat_idx]+platform_x_offset;
 					side_run_x = 0.64f;
 				}
+			}
+			if((run_judge == 1) && (target_found == 0))
+			{
+			    return;
 			}
 			if(run_judge == 1){
 			while (motor_speed_judge_pass(gimbal)){;}
@@ -659,6 +665,7 @@ void Gimbal_task(void) //注意补充舵机和视觉系统任务，时间条件�
              armCtrl.isMoving = 1; 
 		
 	  }
+	  break;
 	  case ARM_STAGE_ARRIVE_SECOND_R:
 		{   
 		   while (motor_speed_judge_pass(gimbal)){;}
@@ -667,7 +674,7 @@ void Gimbal_task(void) //注意补充舵机和视觉系统任务，时间条件�
 		   digital_delay();
 		   pos_speed_ctrl(&hfdcan2,AXIS_X_S,length2rad(0,X_RADIUS),5);
 		   digital_delay();
-		   pos_speed_ctrl(&hfdcan1,AXIS_R_S,length2rad(0,R_RADIUS),5);
+		   pos_speed_ctrl(&hfdcan1,AXIS_R_S,needrad2true(R_ZERO_ANGLE),5);
 		   digital_delay();
 		   pos_speed_ctrl(&hfdcan1,AXIS_Y_S,length2rad(0,Y_RADIUS),5);
 		   while (motor_speed_judge_pass(gimbal)){;}
@@ -678,13 +685,15 @@ void Gimbal_task(void) //注意补充舵机和视觉系统任务，时间条件�
 		   armCtrl.waitStartTick = HAL_GetTick();
 		   armCtrl.isMoving = 1;
 		}
+      break;
 	  
       case ARM_STAGE_SCANING_ACHIEVE_SECOND_R:	
 	  {  
 		 int run_judge=1;
-		 float pick_run_x;
-		 float pick_run_r;
-		 float down_run_r;
+		 int target_found = 0;
+		 float pick_run_x = 0.0f;
+		 float pick_run_r = 0.0f;
+		 float down_run_r = 0.0f;
 		 float side_run_x = 0;//注意设置值
 			
 		   if (goal_side_num[1] == TRIANGLE_ID) {
@@ -692,7 +701,6 @@ void Gimbal_task(void) //注意补充舵机和视觉系统任务，时间条件�
 			}
 		   for (int plat_idx = 0; plat_idx<6 ;plat_idx++)
 			{   
-				uint8_t current_plat_num = platform_num[plat_idx];
 				float platform_x_offset;
 				// 根据平台位置确定基准偏移和旋转方向
 					if (plat_idx < 3) {
@@ -708,9 +716,14 @@ void Gimbal_task(void) //注意补充舵机和视觉系统任务，时间条件�
 					}
 				if ((platform_num[plat_idx] == goal_side_num[1])&&(goal_side_num[1]!= TRIANGLE_ID))
 				{
+					target_found = 1;
 					pick_run_x = platform_abs_x[plat_idx]+platform_x_offset;
 					side_run_x = -0.64f;
 				}
+			}
+			if((run_judge == 1) && (target_found == 0))
+			{
+			    return;
 			}
 			if(run_judge == 1){
 			while (motor_speed_judge_pass(gimbal)){;}
@@ -751,13 +764,15 @@ void Gimbal_task(void) //注意补充舵机和视觉系统任务，时间条件�
              armCtrl.isMoving = 1; 
 		
 		}
+	  break;
 	  case ARM_STAGE_FINAL_PLACE:
 	  { 
 		int   sum_num = 21;
-		float pick_run_x;
-		float pick_run_r;
-		float down_run_r;
-		float side_run_x;
+		int   target_found = 0;
+		float pick_run_x = 0.0f;
+		float pick_run_r = 0.0f;
+		float down_run_r = 0.0f;
+		float side_run_x = 0.0f;
 		for(int plat_idx= 1;plat_idx<=6;plat_idx++)
 		  {
 		    for(int goal_idx= 0;goal_idx<6;goal_idx++)
@@ -784,11 +799,17 @@ void Gimbal_task(void) //注意补充舵机和视觉系统任务，时间条件�
 			
 			if(platform_num[plat_idx] == sum_num)
 			{
+			 target_found = 1;
 			 pick_run_x = platform_abs_x[plat_idx];
 			 side_run_x = -0.64f;
 			}
 		  }
 		 
+         if(target_found == 0)
+         {
+             /* Missing/invalid target data: hold without commanding the axes. */
+             return;
+         }
          while (motor_speed_judge_pass(gimbal)){;}
 		 pos_speed_ctrl(&hfdcan1,AXIS_Y_S,length2rad(0,Y_RADIUS),5);
 		 osDelay(800);
@@ -825,6 +846,7 @@ void Gimbal_task(void) //注意补充舵机和视觉系统任务，时间条件�
        armCtrl.currentStage = ARM_STAGE_COMPLETE;			 
 		 
 	  }
+      break;
 	  
       case ARM_STAGE_COMPLETE:
            return;  // 所有货物处理完成，停止

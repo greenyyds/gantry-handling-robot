@@ -1,15 +1,16 @@
-# Engineering notes and static review
+# Engineering notes, hardening record, and remaining review items
 
-This page separates three kinds of information:
+This page separates four kinds of information:
 
 1. a field record supplied by the project author about the physical CAN bus;
 2. general bench checks that follow from that record;
-3. findings from reading the code in this snapshot.
+3. code and build changes made in the hardening pass; and
+4. limitations that remain after hardening.
 
-None of the findings below is a substitute for a hardware test. The snapshot
-compiled successfully with the recorded Keil/ARMCC toolchain, but compilation
-does not exercise runtime behavior, motor directions, limits, or the CAN
-physical layer.
+None of this is a substitute for a hardware test. The hardened snapshot
+compiled with the recorded Keil/ARMCC toolchain with no errors or warnings,
+but compilation does not exercise runtime behavior, motor directions, limits,
+or the CAN physical layer.
 
 ## Field record: CAN troubleshooting and termination
 
@@ -59,148 +60,224 @@ claim about the exact values the author used.
 
 The repository cannot confirm which of these steps the author performed.
 
-## Static-review observations
+## Hardening record
 
-The items below were found by reading the snapshot. None was exercised on
-hardware during repository preparation. They are recorded here so that a
-reader does not mistake a successful compile for a validated controller.
+This hardening pass follows the initial public commit `2b542b2`. Each fix is
+limited to behavior or cleanup that can be justified from the snapshot. No
+hardware or runtime test was performed, and no compiler warnings were
+suppressed by changing compiler flags.
 
-### 1. Motor-controller pointers are never assigned (high impact)
+### 1. Motor-controller pointers and one-time task initialization
 
-`chassis` and `gimbal` are file-scope pointers that default to null:
+**Root cause.** `chassis` and `gimbal` were file-scope pointers with no
+initializer, so they started as null. `Chassis_init()` and `Gimbal_init()`
+dereferenced them immediately. In addition, both initialization routines were
+called at the top of the task functions, which the FreeRTOS wrappers invoke on
+every loop iteration.
 
-- [chassis_task.c](../User/APP/chassis_task.c#L68) declares
-  `global_motor_t *chassis;`, and `Chassis_init()` dereferences it at
-  [lines 72-85](../User/APP/chassis_task.c#L70-L87).
-- [gimbal_task.c](../User/APP/gimbal_task.c#L28) declares
-  `global_motor_t *gimbal;`, and `Gimbal_init()` dereferences it at
-  [lines 71-98](../User/APP/gimbal_task.c#L68-L100).
+**Fix.**
 
-No assignment to either pointer exists anywhere else in the snapshot. The
-actual storage object `global_move` is defined in
-[can_bsp.c](../User/Bsp/can_bsp.c#L8). As written, starting the tasks would
-dereference null pointers. This is a compile-clean but runtime-critical
-issue; the intended pointer setup must be restored before any powered test.
+- `chassis` and `gimbal` now statically point to the real `global_move`
+  storage object ([chassis_task.c](../User/APP/chassis_task.c#L69),
+  [gimbal_task.c](../User/APP/gimbal_task.c#L28)). `global_move` is defined in
+  [can_bsp.c](../User/Bsp/can_bsp.c#L8) and was already declared `extern`.
+- `Chassis_init()` and `Gimbal_init()` are called once at the start of
+  `Chassis_Task` and `Gimbal_Task`, before their `for(;;)` loops
+  ([freertos.c](../Core/Src/freertos.c#L174-L203)); the calls inside
+  `Chassis_task()` and `Gimbal_task()` were removed.
 
-### 2. Zero radius can generate a NaN R-axis target (high impact)
+**Residual risk.** `global_move` is still written from CAN RX interrupts and
+read from the tasks without a lock or `volatile` qualification. The pointer
+fix removes the immediate undefined behavior but does not make the shared
+data model race-free. This requires hardware/bench review.
 
-`R_RADIUS` is defined as `0.0` in
-[gimbal_task.h](../User/APP/gimbal_task.h#L22). Two states call
-`length2rad(0, R_RADIUS)`
-([gimbal_task.c:578](../User/APP/gimbal_task.c#L578) and
-[gimbal_task.c:670](../User/APP/gimbal_task.c#L670)). `length2rad()` computes
-`length / radius * GR_3519`
-([dm_drv.c:304-309](../User/Devices/DM_Motor/dm_drv.c#L304-L309)), so the
-division is `0.0f / 0.0f` and produces NaN under IEEE-754 floating-point
-rules. The resulting value is passed as the position setpoint to the R-axis
-controller. Whether this path is reachable depends on the state-machine
-flow, but it should be fixed before running the sequence.
+**Calibration needed.** None for this item.
 
-### 3. Wheel feedback is passed with an incompatible structure type
+### 2. Rotary R-axis zero target
 
-`dm3519_fbdata()` is defined for `Gimbal_Motor_t *`
-([dm_drv.c:94](../User/Devices/DM_Motor/dm_drv.c#L94)), but the wheel feedback
-cases pass `&global_move.chassis_motor[0]` and `[1]`, which are
-`Chassis_Motor_t` objects
-([can_bsp.c:176-177](../User/Bsp/can_bsp.c#L176-L177)). The two structures have
-different layouts: `Gimbal_Motor_t` has `mode` followed by `para`, while
-`Chassis_Motor_t` has `mode`, then `wheel_T`, then `para`
-([dm_drv.h](../User/Devices/DM_Motor/dm_drv.h#L125-L136)). If these branches
-run, feedback is written at the wrong offsets and the values read by the
-chassis wait conditions are not the intended `chassis_motor[].para` fields.
+**Root cause.** The R axis is a rotary axis and all real R moves use
+`needrad2true(angle)`. Two states instead used
+`length2rad(0, R_RADIUS)` with `R_RADIUS` defined as `0.0`, causing a
+`0.0f / 0.0f` NaN that was sent as a position target.
 
-`dm3519_fbdata` is also not declared in `dm_drv.h`; only `dm4310_fbdata` and
-`dm6215_fbdata` are declared there
-([dm_drv.h:149-150](../User/Devices/DM_Motor/dm_drv.h#L149-L150)). That is why
-the successful build still reports implicit-declaration warnings and does not
-type-check the pointer arguments.
+**Fix.**
 
-### 4. CAN2 callback uses CAN1 buffers for the X-axis branch
+- Removed the misleading `R_RADIUS` macro and added an explicit angular zero
+  constant with comments in [gimbal_task.h](../User/APP/gimbal_task.h#L22-L24).
+- Replaced all three zero-target uses of the R axis with
+  `needrad2true(R_ZERO_ANGLE)` ([gimbal_task.c](../User/APP/gimbal_task.c#L440),
+  [line 578](../User/APP/gimbal_task.c#L578),
+  [line 677](../User/APP/gimbal_task.c#L677)).
+- Added a comment at `length2rad()` stating that it is for linear axes only
+  and that R must use `needrad2true()` ([dm_drv.c](../User/Devices/DM_Motor/dm_drv.c#L305)).
+- No physical radius was guessed for the rotary axis.
 
-Inside `HAL_FDCAN_RxFifo1Callback()` (the CAN2 receive path), the
-`AXIS_X_F` case passes `g_Can1RxData` and `RxHeader1.DataLength` rather than
-the CAN2 buffer and header
-([can_bsp.c:178](../User/Bsp/can_bsp.c#L178)). The switch selector is the CAN2
-header ID, but the payload and length are taken from the CAN1 receive
-buffers. This is a likely copy/paste defect and should be reviewed alongside
-the structure-type issue above.
+**Residual risk / calibration needed.** The R-axis scaling and sign in
+`needrad2true()` (`-rad * 3`) and its zero offset still need real-machine
+verification. The X/Y/Z linear radii, wheel radius, cargo coordinates,
+velocities, and wait times are also project constants that must be calibrated
+on the actual mechanism; the source itself marks some of them as example
+values.
 
-### 5. Vision-driven behavior is disabled in this snapshot
+### 3. CAN feedback type and buffer handling
 
-The UART protocol skeleton exists, but:
+**Root cause.** The two used feedback decoders were written for
+`Gimbal_Motor_t *`. Wheel feedback passed a `Chassis_Motor_t *`, whose
+`para` field is at a different offset. `dm3519_fbdata()` also had no declared
+prototype, so the compiler could not type-check its arguments. Separately,
+the CAN2 callback's X-axis branch passed the CAN1 data buffer and header
+length.
 
-- `StartUartReceive()` is commented out in `vision_usart_Init()`
-  ([vision_usart.c:66-72](../User/APP/vision_usart.c#L66-L72));
-- the data parser is commented out ([vision_usart.c:204-249](../User/APP/vision_usart.c#L204-L249));
-- the call to it in the receive-event callback is commented out
-  ([vision_usart.c:287](../User/APP/vision_usart.c#L287)); and
-- the calls to `vision_handle()` in the gantry task are commented out
-  throughout [gimbal_task.c](../User/APP/gimbal_task.c#L148).
+**Fix.**
 
-The mapping arrays are therefore left at their defaults
-([gimbal_task.c:30-36](../User/APP/gimbal_task.c#L30-L36)). In particular,
-`goal_num` stays all zero while `ARM_STAGE_FINAL_PLACE` computes
-`sum_num = 21` and searches for a matching platform number; if no vision data
-has populated the arrays, the local `pick_run_x` / `pick_run_r` /
-`down_run_r` / `side_run_x` variables may be used without having been
-assigned ([gimbal_task.c:754-827](../User/APP/gimbal_task.c#L754-L827)).
-That stage needs a data-source review before it can be considered safe.
+- `dm4310_fbdata()` and `dm3519_fbdata()` now take `motor_fbpara_t *` and
+  have matching prototypes in [dm_drv.h](../User/Devices/DM_Motor/dm_drv.h#L149-L150);
+  their bodies write through that feedback-field pointer
+  ([dm_drv.c](../User/Devices/DM_Motor/dm_drv.c#L76-L109)).
+- Every call site passes `&…para`: CAN1 R/Y/Z use the gimbal feedback fields,
+  and CAN2 wheels use the chassis feedback fields and X uses the gimbal X
+  feedback field ([can_bsp.c](../User/Bsp/can_bsp.c#L143-L177)).
+- CAN2's X-axis branch now uses `g_Can2RxData` and
+  `RxHeader2.DataLength`; the callback also uses the correct FIFO1 comment.
+  The CAN1 R/Y/Z parsing and the receive-buffer lengths are unchanged.
+- Removed the unused `extern global_motor_t chassis_move;` declaration.
 
-### 6. Some state-machine cases fall through
+**Residual risk.** The physical CAN bus, termination, signal quality, and
+actual feedback values remain hardware-untested. `dm6215_fbdata` is still an
+unused legacy prototype with no implementation in this snapshot; it is not
+part of the active flow. The shared ISR/task data concerns from item 1 also
+apply to feedback.
 
-Several `switch` cases in `Gimbal_task()` end without `break`, so execution
-continues into the next case in the same call. Examples are
-`ARM_STAGE_SCANING_FIRST` into `ARM_STAGE_ACHIEVE_FIRST`
-([gimbal_task.c:449-473](../User/APP/gimbal_task.c#L449-L473)) and
-`ARM_STAGE_ARRIVE_SECOND_L` into `ARM_STAGE_SCANING_ACHIEVE_SECOND_L`
-([gimbal_task.c:570-590](../User/APP/gimbal_task.c#L570-L590)). Further
-fall-throughs occur through `ARM_STAGE_ARRIVE_SECOND_R`,
-`ARM_STAGE_SCANING_ACHIEVE_SECOND_R`, and `ARM_STAGE_FINAL_PLACE`.
+**Calibration needed.** Motor feedback polarity/ranges and the physical bus
+need bench validation; IDs and bit timing are verified from the source only.
 
-Some of these may be intentional ways to chain stages immediately. If they
-are intentional, explicit comments/transitions would make the sequence much
-easier to audit; if not, they change the sequence and its waits.
+### 4. State-machine transitions, speed checks, and unused code
 
-### 7. Speed checks use signed comparisons
+**Root cause.** Six `Gimbal_task()` cases ended without `break` and fell
+into the next case. Speed checks used signed comparisons (`vel < 0.15`), so a
+negative velocity satisfied a "stopped" test. Unused variables and an unused
+extern produced build warnings.
 
-`motor_speed_judge_pass()` and its per-axis helpers compare
-`para.vel < 0.15` without taking the absolute value
-([global.c:9-66](../User/APP/global.c#L9-L66)). The chassis wait conditions
-use the same signed comparison
-([chassis_task.c:122-125](../User/APP/chassis_task.c#L122-L125)). A negative
-velocity therefore satisfies the check, so “stationary” is not actually
-established. This matters because several motion steps use these checks as
-interlocks for the next mechanical action.
+**Fix.**
 
-### 8. Initialization runs on every task iteration
+- Added explicit `break` statements at the ends of the affected state
+  blocks: `ARM_STAGE_SCANING_FIRST`, `ARM_STAGE_ARRIVE_SECOND_L`,
+  `ARM_STAGE_SCANING_ACHIEVE_SECOND_L`, `ARM_STAGE_ARRIVE_SECOND_R`,
+  `ARM_STAGE_SCANING_ACHIEVE_SECOND_R`, and `ARM_STAGE_FINAL_PLACE`
+  ([gimbal_task.c](../User/APP/gimbal_task.c)). Each block already set
+  `armCtrl.currentStage` to its successor; the next stage now runs on the
+  following task loop instead of in the same call. No stage is skipped.
+- Changed velocity-threshold checks to `fabsf(vel) < 0.15f` in
+  [global.c](../User/APP/global.c#L9-L66) and the three chassis wait
+  conditions in [chassis_task.c](../User/APP/chassis_task.c#L121-L178).
+- Removed the two unused `current_plat_num` locals and the unused
+  `chassis_move` declaration.
 
-The FreeRTOS wrappers call `Gimbal_task()` and `Chassis_task()` in a loop
-([freertos.c:174-203](../Core/Src/freertos.c#L174-L203)); each task function
-begins with its init routine
-([gimbal_task.c:102-105](../User/APP/gimbal_task.c#L102-L105),
-[chassis_task.c:89-94](../User/APP/chassis_task.c#L89-L94)). Consequently the
-motor-enable frames are re-sent on every pass rather than only at startup.
-That is inefficient at best and may interfere with timing; move initialization
-to a one-time startup path or guard it.
+**Residual risk / calibration needed.** Each state transition now adds about
+one 1 ms task-loop tick. The overall motion sequence is still open-loop and
+uses fixed timing; the threshold 0.15 rad/s is still a hard-coded value that
+may need tuning. `controlled_move()` remains unused, so it does not represent
+validated ramp behavior. Several checks still block in
+`while(motor_speed_judge_pass(...))` loops with no timeout, so loss of CAN
+feedback can stall a state.
 
-### 9. Ramp helper is not on the active path
+### 5. Vision-dependent target safety
 
-`controlled_move()` uses the global `MIN_SPEED` / `MAX_SPEED` macros instead
-of the passed `step_devide` limits, and every call to it is commented out
-([chassis_task.c:210-247](../User/APP/chassis_task.c#L210-L247)). It is not
-part of the current motion sequence, so it should not be used to infer tuned
-ramp behavior.
+**Root cause.** The vision-UART receive path and main parser are still
+disabled, so the mapping arrays hold compile-time defaults. The side-zone and
+final-placement stages could reach axis commands with uninitialized
+`pick_run_x` / `pick_run_r` / `down_run_r` / `side_run_x` values when the
+expected mapping was absent or inconsistent.
+
+**Fix.**
+
+- Initialized those locals and added a `target_found` flag in the two side
+  stages and in `ARM_STAGE_FINAL_PLACE`
+  ([gimbal_task.c](../User/APP/gimbal_task.c#L590-L852)).
+- If a side stage is told a target exists (`run_judge == 1`) but no platform
+  mapping matches, it returns without commanding the axes. `FINAL_PLACE`
+  similarly holds without axis commands when no remaining-box target is
+  found.
+- The vision calls, UART receive enable, and protocol parser were **not**
+  enabled; this is a fail-safe guard, not a vision implementation.
+
+**Residual risk / calibration needed.** With the current default static
+mappings, the sequence now reaches `FINAL_PLACE` and holds there without
+motion rather than sending undefined targets. A complete handling run
+requires finishing and validating the vision integration and the remaining
+box-selection logic (`sum_num` calculation in `FINAL_PLACE`). That logic
+and the protocol require implementation review and real-hardware testing.
+
+### 6. Build hygiene
+
+**Root cause.** The Keil include path listed a directory that does not exist
+in the snapshot. Old-style `()` prototypes, single-precision values compared
+with double constants, unused variables, and missing final newlines produced
+59 warnings in the baseline build.
+
+**Fix.**
+
+- Removed the stale `../User/Algorithm/filter` include path from the Keil
+  target (a minimal one-line project-file change).
+- Added `(void)` parameter lists to the affected prototypes and matching
+  definitions in `vision_usart`, `servo`, `bsp_PWM`, and `dm_drv`.
+- Used `fabsf` and `0.15f` in the speed checks; removed the two unused
+  `current_plat_num` locals, the unused `last_receive_time` variable and its
+  assignments, and the unused `chassis_move` extern.
+- Added the missing final newlines to the affected files.
+
+**Residual risk.** The build was verified only with the recorded Keil
+MDK-ARM/UV4 and ARMCC V5.06 update 6 (build 750) environment. No new control
+algorithm, peripheral, or third-party source change was introduced.
 
 ## Build observations
 
-The successful ARMCC build produced 59 warnings. They include:
+Baseline and hardened builds used the same Keil µVision `UV4.exe -b`
+environment and ARMCC V5.06 update 6 (build 750), target `CtrlBoard-H7_IMU`.
 
-- implicit declaration of `dm3519_fbdata` in `can_bsp.c`;
-- deprecated-style empty parameter lists in several headers;
-- single-precision constants implicitly converted to double;
-- unused variables in `gimbal_task.c` and `vision_usart.c`; and
-- missing trailing newlines in a few source files.
+| Build | Errors | Warnings | Code | RO-data | RW-data | ZI-data |
+| --- | --- | --- | --- | --- | --- | --- |
+| Before hardening (`2b542b2`) | 0 | 59 | 50580 | 1376 | 564 | 35156 |
+| Hardened snapshot | 0 | 0 | 50732 | 1376 | 564 | 35156 |
 
-No warning was treated as an error by the project. The warning list is useful
-as a starting point, but the high-impact issues above are runtime/data-layout
-issues that the compiler does not diagnose.
+The warning count dropped from 59 to 0 through the prototype, type, constant,
+unused-code, newline, and include-path changes above. No warning was
+suppressed by changing compiler flags. Build logs and binary outputs were
+kept out of the commit, as before. These are compile results only; no
+hardware or runtime test was performed.
+
+## Remaining static-review observations
+
+The following items are **not** fixed by this hardening pass. They are
+recorded so that a clean build is not mistaken for a validated controller.
+
+1. **Shared ISR/task data.** `global_move` is written from FDCAN receive
+   callbacks and read by both tasks without a critical section, lock, or
+   `volatile` qualification. Per-field 32-bit access may be atomic on this
+   MCU, but the multi-field state is not synchronized. A reviewed data-sharing
+   design is still needed.
+2. **Blocking waits with no timeout.** Many motion steps wait in
+   `while(motor_speed_judge_pass(gimbal)){;}` without a time limit or fault
+   path. A missing feedback stream or a stalled motor can hang the gantry
+   task. The chassis wait conditions use time thresholds plus speed checks,
+   but still have no explicit fault state.
+3. **CAN transmit error handling.** `canx_send_data()` ignores the return
+   value from `HAL_FDCAN_AddMessageToTxFifoQ()`. A full TX FIFO or bus error
+   is not detected by the application.
+4. **Vision and selection logic.** The vision UART receive/parser integration
+   is still disabled and the `sum_num` remaining-box selection is not
+   validated. The new guards make missing data fail-safe (hold/skip), but a
+   complete autonomous sequence requires the author's vision design to be
+   finished and tested.
+5. **Machine calibration.** The hard-coded X/Y/Z radii, wheel radius, R-axis
+   angle scale/sign and zero offset, cargo coordinates, velocities, delays,
+   and servo endpoints are uncalibrated. Nothing in this repository verifies
+   motor directions, travel limits, gripper force, or collision clearance.
+6. **Open-loop motion.** `controlled_move()` is still unused and the sequence
+   continues to use fixed delays. The firmware is not a validated closed-loop
+   trajectory controller.
+
+As with the rest of the repository, none of these items has been exercised on
+hardware during this publication pass. The [field record](#field-record-can-troubleshooting-and-termination)
+about physical CAN topology and termination remains the author's report and
+is not independently verified here.

@@ -139,7 +139,6 @@ uint8_t canx_send_data(FDCAN_HandleTypeDef *hcan, uint16_t id, uint8_t *data, ui
 }
 
 
-extern global_motor_t chassis_move;
 
 void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
 { 
@@ -153,9 +152,9 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
 			
 			switch(RxHeader1.Identifier)
 			{
-        case AXIS_R_F :dm4310_fbdata(&global_move.gimbal_motor[0], g_Can1RxData,RxHeader1.DataLength);break;       	
-		case AXIS_Y_F :dm3519_fbdata(&global_move.gimbal_motor[2], g_Can1RxData,RxHeader1.DataLength);break;
-		case AXIS_Z_F :dm3519_fbdata(&global_move.gimbal_motor[3], g_Can1RxData,RxHeader1.DataLength);break;
+        case AXIS_R_F :dm4310_fbdata(&global_move.gimbal_motor[0].para, g_Can1RxData,RxHeader1.DataLength);break;       	
+		case AXIS_Y_F :dm3519_fbdata(&global_move.gimbal_motor[2].para, g_Can1RxData,RxHeader1.DataLength);break;
+		case AXIS_Z_F :dm3519_fbdata(&global_move.gimbal_motor[3].para, g_Can1RxData,RxHeader1.DataLength);break;
 				default: break;
 			}			
 	  }
@@ -168,14 +167,14 @@ void HAL_FDCAN_RxFifo1Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo1ITs)
   {
     if(hfdcan->Instance == FDCAN2)
     {
-      /* Retrieve Rx messages from RX FIFO0 */
+      /* Retrieve Rx messages from RX FIFO1 */
 			memset(g_Can2RxData, 0, sizeof(g_Can2RxData));
       HAL_FDCAN_GetRxMessage(hfdcan, FDCAN_RX_FIFO1, &RxHeader2, g_Can2RxData);
 			switch(RxHeader2.Identifier)
 			{
-        case WHEEL_L_F :dm3519_fbdata(&global_move.chassis_motor[0], g_Can2RxData,RxHeader2.DataLength);break;	         	
-		case WHEEL_R_F :dm3519_fbdata(&global_move.chassis_motor[1], g_Can2RxData,RxHeader2.DataLength);break;
-		case AXIS_X_F  :dm3519_fbdata(&global_move.gimbal_motor[1], g_Can1RxData,RxHeader1.DataLength);break;
+        case WHEEL_L_F :dm3519_fbdata(&global_move.chassis_motor[0].para, g_Can2RxData,RxHeader2.DataLength);break;	         	
+		case WHEEL_R_F :dm3519_fbdata(&global_move.chassis_motor[1].para, g_Can2RxData,RxHeader2.DataLength);break;
+		case AXIS_X_F  :dm3519_fbdata(&global_move.gimbal_motor[1].para, g_Can2RxData,RxHeader2.DataLength);break;
 				default: break;
 			}	
     }
